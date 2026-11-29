@@ -3,6 +3,8 @@ package coletor
 import "testing"
 
 func TestArredondar(t *testing.T) {
+
+	/*ESSE É O TESTE ORIENTADO A TABELA!*/
 	casos := []struct {
 		entrada  float64
 		esperado float64
@@ -15,7 +17,8 @@ func TestArredondar(t *testing.T) {
 	}
 
 	for _, c := range casos {
-		if obtido := arredondar(c.entrada); obtido != c.esperado {
+		obtido := arredondar(c.entrada)
+		if obtido != c.esperado {
 			t.Errorf("arredondar(%v): obtido %v, esperado %v", c.entrada, obtido, c.esperado)
 		}
 	}
