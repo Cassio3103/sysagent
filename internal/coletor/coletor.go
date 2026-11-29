@@ -1,0 +1,105 @@
+package coletor
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/shirou/gopsutil/v4/cpu"
+	"github.com/shirou/gopsutil/v4/disk"
+	"github.com/shirou/gopsutil/v4/host"
+)
+
+// Amostra representa as métricas do sistema em um instante.
+type Amostra struct {
+	IDAgente             string    `json:"id_agente"`
+	NomeHost             string    `json:"nome_host"`
+	DataHora             time.Time `json:"data_hora"`
+	CPUPercentual        float64   `json:"cpu_percentual"`
+	MemTotalKB           uint64    `json:"mem_total_kb"`
+	MemDisponivelKB      uint64    `json:"mem_disponivel_kb"`
+	MemUsadaKB           uint64    `json:"mem_usada_kb"`
+	MemUsadaPercentual   float64   `json:"mem_usada_percentual"`
+	DiscoTotalBytes      uint64    `json:"disco_total_bytes"`
+	DiscoUsadoBytes      uint64    `json:"disco_usado_bytes"`
+	DiscoUsadoPercentual float64   `json:"disco_usado_percentual"`
+	TempoAtivoSegundos   uint64    `json:"tempo_ativo_segundos"`
+}
+
+// Coletar /* Essa função lê as métricas atuais. Leva cerca de 1 segundo, porque a
+func Coletar(idAgente string) (Amostra, error) {
+	a := Amostra{IDAgente: idAgente, DataHora: time.Now().UTC()}
+
+	info, err := host.Info()
+	if err != nil {
+		return a, fmt.Errorf("host: %w", err)
+	}
+	a.NomeHost = info.Hostname
+	a.TempoAtivoSegundos = info.Uptime
+
+	percentuais, err := cpu.Percent(time.Second, false)
+	if err != nil {
+		return a, fmt.Errorf("cpu: %w", err)
+	}
+	if len(percentuais) > 0 {
+		a.CPUPercentual = percentuais[0]
+	}
+
+	total, disponivel, err := lerMemInfo()
+	if err != nil {
+		return a, fmt.Errorf("memoria: %w", err)
+	}
+	a.MemTotalKB = total
+	a.MemDisponivelKB = disponivel
+	if total > disponivel { // proteção contra subtração negativa em uint64
+		a.MemUsadaKB = total - disponivel
+	}
+	a.MemUsadaPercentual = float64(a.MemUsadaKB) / float64(total) * 100
+
+	uso, err := disk.Usage("/")
+	if err != nil {
+		return a, fmt.Errorf("disco: %w", err)
+	}
+	a.DiscoTotalBytes = uso.Total
+	a.DiscoUsadoBytes = uso.Used
+	a.DiscoUsadoPercentual = uso.UsedPercent
+
+	return a, nil
+}
+
+/*
+lerMemInfo lê /proc/meminfo diretamente (Linux).
+Usamos MemAvailable (e não MemFree), porque ela considera a memória
+que o kernel pode liberar de cache quando algum processo precisar.
+*/
+func lerMemInfo() (totalKB, disponivelKB uint64, err error) {
+	arquivo, err := os.Open("/proc/meminfo")
+	if err != nil {
+		return 0, 0, err
+	}
+	defer arquivo.Close()
+
+	leitor := bufio.NewScanner(arquivo)
+	for leitor.Scan() {
+		campos := strings.Fields(leitor.Text()) // ex.: "MemTotal: 16314044 kB"
+		if len(campos) < 2 {
+			continue
+		}
+		switch campos[0] {
+		case "MemTotal:":
+			totalKB, _ = strconv.ParseUint(campos[1], 10, 64)
+		case "MemAvailable:":
+			disponivelKB, _ = strconv.ParseUint(campos[1], 10, 64)
+		}
+	}
+	if err := leitor.Err(); err != nil {
+		return 0, 0, err
+	}
+	if totalKB == 0 {
+		return 0, 0, fmt.Errorf("MemTotal não encontrado em /proc/meminfo")
+	}
+	return totalKB, disponivelKB, nil
+}
