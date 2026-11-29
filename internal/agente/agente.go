@@ -11,7 +11,6 @@ import (
 	"github.com/Cassio3103/sysagent/internal/config"
 )
 
-// Executar roda o laço de coleta até o contexto ser cancelado.
 func Executar(contexto context.Context, configuracao config.Configuracao) {
 	log.Printf("agente %q iniciado (intervalo: %s)", configuracao.IDAgente, configuracao.Intervalo)
 
