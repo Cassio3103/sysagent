@@ -9,15 +9,10 @@ import (
 	"time"
 )
 
-// quantidadeProcessos é quantos processos entram na amostra
-// (os maiores consumidores de CPU).
 const quantidadeProcessos = 5
 
-// ticksPorSegundo é a unidade em que o kernel conta o tempo de CPU em
-// /proc/<pid>/stat (USER_HZ). Na prática, vale 100 em praticamente todo Linux.
 const ticksPorSegundo = 100
 
-// Processo descreve um processo em execução.
 type Processo struct {
 	PID           int     `json:"pid"`
 	Nome          string  `json:"nome"`
@@ -26,13 +21,11 @@ type Processo struct {
 	Threads       int     `json:"threads"`
 }
 
-// resultadoProcessos carrega o que a goroutine de coleta devolve.
 type resultadoProcessos struct {
 	processos []Processo
 	err       error
 }
 
-// fotoProcesso guarda o que lemos de /proc/<pid>/stat em um instante.
 type fotoProcesso struct {
 	nome    string
 	ticks   uint64 // utime + stime
@@ -40,8 +33,6 @@ type fotoProcesso struct {
 	threads int
 }
 
-// coletarProcessos mede o uso de CPU de todos os processos durante a
-// janela informada e devolve os que mais consomem.
 func coletarProcessos(quantidade int, janela time.Duration) ([]Processo, error) {
 	antes, err := fotografarProcessos()
 	if err != nil {
@@ -72,7 +63,7 @@ func coletarProcessos(quantidade int, janela time.Duration) ([]Processo, error) 
 		})
 	}
 
-	// Mais CPU primeiro. em caso de serem iguais, mais memória primeiro.
+
 	sort.Slice(processos, func(i, j int) bool {
 		if processos[i].CPUPercentual != processos[j].CPUPercentual {
 			return processos[i].CPUPercentual > processos[j].CPUPercentual
@@ -85,7 +76,6 @@ func coletarProcessos(quantidade int, janela time.Duration) ([]Processo, error) 
 	return processos, nil
 }
 
-// fotografarProcessos lê /proc/<pid>/stat de todos os processos vivos.
 func fotografarProcessos() (map[int]fotoProcesso, error) {
 	entradas, err := os.ReadDir("/proc")
 	if err != nil {
@@ -107,16 +97,15 @@ func fotografarProcessos() (map[int]fotoProcesso, error) {
 	return fotos, nil
 }
 
-// lerStatProcesso interpreta /proc/<pid>/stat.
 func lerStatProcesso(pid int) (fotoProcesso, error) {
-	dados, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-	if err != nil {
-		return fotoProcesso{}, err
+	dados, erro := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if erro != nil {
+		return fotoProcesso{}, erro
 	}
-	texto := string(dados)
+	return interpretarStat(pid, string(dados))
+}
 
-	// O nome fica entre parênteses e pode conter espaços e até parênteses,
-	// então procuramos o primeiro "(" e o ÚLTIMO ")".
+func interpretarStat(pid int, texto string) (fotoProcesso, error) {
 	inicio := strings.IndexByte(texto, '(')
 	fim := strings.LastIndexByte(texto, ')')
 	if inicio < 0 || fim < inicio {
@@ -124,14 +113,11 @@ func lerStatProcesso(pid int) (fotoProcesso, error) {
 	}
 	nome := texto[inicio+1 : fim]
 
-	// Depois do ")" os campos começam no número 3 da documentação,
-	// então o campo N está no índice N-3.
 	campos := strings.Fields(texto[fim+1:])
 	if len(campos) < 22 {
 		return fotoProcesso{}, fmt.Errorf("campos insuficientes em /proc/%d/stat", pid)
 	}
 
-	// Se alguma conversão falhar, o valor fica 0.
 	utime, _ := strconv.ParseUint(campos[11], 10, 64)      // campo 14
 	stime, _ := strconv.ParseUint(campos[12], 10, 64)      // campo 15
 	threads, _ := strconv.Atoi(campos[17])                 // campo 20
