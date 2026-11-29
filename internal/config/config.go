@@ -4,21 +4,43 @@ import (
 	"os"
 	"strconv"
 	"time"
+
+	"github.com/joho/godotenv"
 )
 
-// Configuracao pega as configurações do agente.
 type Configuracao struct {
-	IDAgente  string
-	Intervalo time.Duration
+	IDAgente    string
+	Intervalo   time.Duration
+	URLServidor string
 }
 
-/*Carregar lê a configuração a partir de variáveis de ambiente, usando valores padrão quando elas não estão definidas.*/
+type ConfiguracaoServidor struct {
+	Endereco string
+	URLBanco string
+}
+
 func Carregar() Configuracao {
+	carregarArquivoEnv()
 	nomeHost, _ := os.Hostname()
 	return Configuracao{
-		IDAgente:  textoDoAmbiente("AGENTE_ID", nomeHost),
-		Intervalo: segundosDoAmbiente("AGENTE_INTERVALO_SEGUNDOS", 5),
+		IDAgente:    textoDoAmbiente("AGENTE_ID", nomeHost),
+		Intervalo:   segundosDoAmbiente("AGENTE_INTERVALO_SEGUNDOS", 5),
+		URLServidor: textoDoAmbiente("AGENTE_URL_SERVIDOR", ""),
 	}
+}
+
+func CarregarServidor() ConfiguracaoServidor {
+	carregarArquivoEnv()
+	return ConfiguracaoServidor{
+		Endereco: textoDoAmbiente("SERVIDOR_ENDERECO", ":8080"),
+		URLBanco: textoDoAmbiente("SERVIDOR_URL_BANCO",
+			"postgres://sysagent:sysagent@localhost:5433/sysagent?sslmode=disable"),
+	}
+}
+
+// Variáveis já definidas no ambiente têm prioridade sobre o arquivo.
+func carregarArquivoEnv() {
+	_ = godotenv.Load()
 }
 
 func textoDoAmbiente(chave, padrao string) string {
@@ -30,7 +52,7 @@ func textoDoAmbiente(chave, padrao string) string {
 
 func segundosDoAmbiente(chave string, padraoSegundos int) time.Duration {
 	if valor := os.Getenv(chave); valor != "" {
-		if n, err := strconv.Atoi(valor); err == nil && n > 0 {
+		if n, erro := strconv.Atoi(valor); erro == nil && n > 0 {
 			return time.Duration(n) * time.Second
 		}
 	}

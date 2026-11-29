@@ -1,0 +1,12 @@
+# Segredos e configuração local
+.env
+
+# Binários compilados
+bin/
+
+# Logs
+*.log
+
+# Arquivos de editor
+.idea/
+.vscode/
