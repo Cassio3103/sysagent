@@ -16,18 +16,19 @@ import (
 
 // Amostra representa as métricas do sistema em um instante.
 type Amostra struct {
-	IDAgente             string    `json:"id_agente"`
-	NomeHost             string    `json:"nome_host"`
-	DataHora             time.Time `json:"data_hora"`
-	CPUPercentual        float64   `json:"cpu_percentual"`
-	MemTotalKB           uint64    `json:"mem_total_kb"`
-	MemDisponivelKB      uint64    `json:"mem_disponivel_kb"`
-	MemUsadaKB           uint64    `json:"mem_usada_kb"`
-	MemUsadaPercentual   float64   `json:"mem_usada_percentual"`
-	DiscoTotalBytes      uint64    `json:"disco_total_bytes"`
-	DiscoUsadoBytes      uint64    `json:"disco_usado_bytes"`
-	DiscoUsadoPercentual float64   `json:"disco_usado_percentual"`
-	TempoAtivoSegundos   uint64    `json:"tempo_ativo_segundos"`
+	IDAgente             string     `json:"id_agente"`
+	NomeHost             string     `json:"nome_host"`
+	DataHora             time.Time  `json:"data_hora"`
+	CPUPercentual        float64    `json:"cpu_percentual"`
+	MemTotalKB           uint64     `json:"mem_total_kb"`
+	MemDisponivelKB      uint64     `json:"mem_disponivel_kb"`
+	MemUsadaKB           uint64     `json:"mem_usada_kb"`
+	MemUsadaPercentual   float64    `json:"mem_usada_percentual"`
+	DiscoTotalBytes      uint64     `json:"disco_total_bytes"`
+	DiscoUsadoBytes      uint64     `json:"disco_usado_bytes"`
+	DiscoUsadoPercentual float64    `json:"disco_usado_percentual"`
+	TempoAtivoSegundos   uint64     `json:"tempo_ativo_segundos"`
+	Processos            []Processo `json:"processos"`
 }
 
 // Coletar /* Essa função lê as métricas atuais. Leva cerca de 1 segundo, porque a
@@ -40,6 +41,16 @@ func Coletar(idAgente string) (Amostra, error) {
 	}
 	a.NomeHost = info.Hostname
 	a.TempoAtivoSegundos = info.Uptime
+
+	// Os processos são medidos em paralelo com a CPU: as duas medições
+	// precisam de uma janela de 1 segundo, então esperamos 1 s no total
+	// em vez de 2 s. O canal tem capacidade 1 para a goroutine nunca ficar
+	// presa enviando o resultado, mesmo que esta função retorne antes.
+	canal := make(chan resultadoProcessos, 1)
+	go func() {
+		processos, err := coletarProcessos(quantidadeProcessos, time.Second)
+		canal <- resultadoProcessos{processos: processos, err: err}
+	}()
 
 	percentuais, err := cpu.Percent(time.Second, false)
 	if err != nil {
@@ -67,6 +78,13 @@ func Coletar(idAgente string) (Amostra, error) {
 	a.DiscoTotalBytes = uso.Total
 	a.DiscoUsadoBytes = uso.Used
 	a.DiscoUsadoPercentual = arredondar(uso.UsedPercent)
+
+	// Espera a goroutine de processos terminar e recolhe o resultado.
+	resultado := <-canal
+	if resultado.err != nil {
+		return a, fmt.Errorf("processos: %w", resultado.err)
+	}
+	a.Processos = resultado.processos
 
 	return a, nil
 }
