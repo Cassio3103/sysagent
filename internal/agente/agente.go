@@ -2,8 +2,9 @@ package agente
 
 import (
 	"context"
-	"encoding/json"
+	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/Cassio3103/sysagent/internal/coletor"
@@ -31,15 +32,22 @@ func Executar(contexto context.Context, configuracao config.Configuracao) {
 }
 
 func coletarEImprimir(idAgente string) {
-	amostra, erro := coletor.Coletar(idAgente)
-	if erro != nil {
-		log.Printf("erro na coleta: %v", erro)
+	amostra, err := coletor.Coletar(idAgente)
+	if err != nil {
+		log.Printf("erro na coleta: %v", err)
 		return
 	}
-	saida, erro := json.Marshal(amostra)
-	if erro != nil {
-		log.Printf("erro ao serializar: %v", erro)
-		return
+	imprimirResumo(amostra)
+}
+
+func imprimirResumo(a coletor.Amostra) {
+	var b strings.Builder
+	fmt.Fprintf(&b, "CPU %5.1f%% | Mem %5.1f%% | Disco %5.1f%% | ativo %ds\n",
+		a.CPUPercentual, a.MemUsadaPercentual, a.DiscoUsadoPercentual, a.TempoAtivoSegundos)
+	for _, p := range a.Processos {
+		fmt.Fprintf(&b, "  PID %-7d %-16s CPU %6.1f%%  RSS %8d KB  threads %3d\n",
+			p.PID, p.Nome, p.CPUPercentual, p.MemRSSKB, p.Threads)
 	}
-	log.Println(string(saida))
+	b.WriteString("------------------------------------------------------------")
+	log.Println(b.String())
 }
