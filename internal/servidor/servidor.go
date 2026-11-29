@@ -42,8 +42,8 @@ func (s *Servidor) receberAmostra(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "JSON inválido: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	if erro := validar(amostra); erro != nil {
-		http.Error(w, erro.Error(), http.StatusUnprocessableEntity)
+	if err := validar(amostra); err != nil {
+		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		return
 	}
 
