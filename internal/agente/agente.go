@@ -11,32 +11,72 @@ import (
 	"github.com/Cassio3103/sysagent/internal/config"
 )
 
-func Executar(contexto context.Context, configuracao config.Configuracao) {
-	log.Printf("agente %q iniciado (intervalo: %s)", configuracao.IDAgente, configuracao.Intervalo)
+// Com intervalo de 5 s, 120 amostras cobrem 10 minutos de servidor fora do ar.
+const capacidadeFila = 120
 
-	temporizador := time.NewTicker(configuracao.Intervalo)
+func Executar(contexto context.Context, cfg config.Configuracao) {
+	log.Printf("agente %q iniciado (intervalo: %s)", cfg.IDAgente, cfg.Intervalo)
+
+	var fila chan coletor.Amostra
+	envioFinalizado := make(chan struct{})
+
+	if cfg.URLServidor != "" {
+		fila = make(chan coletor.Amostra, capacidadeFila)
+		env := novoEnviador(cfg.URLServidor)
+		log.Printf("enviando amostras para %s", cfg.URLServidor)
+		go func() {
+			defer close(envioFinalizado)
+			env.rodar(contexto, fila)
+		}()
+	} else {
+		close(envioFinalizado)
+		log.Println("AGENTE_URL_SERVIDOR não definida: modo somente terminal")
+	}
+
+	temporizador := time.NewTicker(cfg.Intervalo)
 	defer temporizador.Stop()
 
-	coletarEImprimir(configuracao.IDAgente) // primeira coleta imediata
+	coletarEProcessar(cfg.IDAgente, fila)
 
 	for {
 		select {
 		case <-contexto.Done():
 			log.Println("sinal recebido, encerrando agente...")
+			<-envioFinalizado
 			return
 		case <-temporizador.C:
-			coletarEImprimir(configuracao.IDAgente)
+			coletarEProcessar(cfg.IDAgente, fila)
 		}
 	}
 }
 
-func coletarEImprimir(idAgente string) {
+func coletarEProcessar(idAgente string, fila chan coletor.Amostra) {
 	amostra, err := coletor.Coletar(idAgente)
 	if err != nil {
 		log.Printf("erro na coleta: %v", err)
 		return
 	}
 	imprimirResumo(amostra)
+	if fila != nil {
+		enfileirar(fila, amostra)
+	}
+}
+
+// Se a fila estiver cheia, descarta a mais antiga: dado recente vale mais
+// que dado velho, e a memória não pode crescer sem limite.
+func enfileirar(fila chan coletor.Amostra, a coletor.Amostra) {
+	for {
+		select {
+		case fila <- a:
+			return
+		default:
+			select {
+			case <-fila:
+				log.Println("fila cheia: amostra mais antiga descartada")
+			default:
+			}
+		}
+	}
 }
 
 func imprimirResumo(a coletor.Amostra) {
