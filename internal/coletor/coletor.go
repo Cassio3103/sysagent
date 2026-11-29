@@ -3,6 +3,7 @@ package coletor
 import (
 	"bufio"
 	"fmt"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -45,7 +46,7 @@ func Coletar(idAgente string) (Amostra, error) {
 		return a, fmt.Errorf("cpu: %w", err)
 	}
 	if len(percentuais) > 0 {
-		a.CPUPercentual = percentuais[0]
+		a.CPUPercentual = arredondar(percentuais[0])
 	}
 
 	total, disponivel, err := lerMemInfo()
@@ -57,7 +58,7 @@ func Coletar(idAgente string) (Amostra, error) {
 	if total > disponivel { // proteção contra subtração negativa em uint64
 		a.MemUsadaKB = total - disponivel
 	}
-	a.MemUsadaPercentual = float64(a.MemUsadaKB) / float64(total) * 100
+	a.MemUsadaPercentual = arredondar(float64(a.MemUsadaKB) / float64(total) * 100)
 
 	uso, err := disk.Usage("/")
 	if err != nil {
@@ -65,9 +66,14 @@ func Coletar(idAgente string) (Amostra, error) {
 	}
 	a.DiscoTotalBytes = uso.Total
 	a.DiscoUsadoBytes = uso.Used
-	a.DiscoUsadoPercentual = uso.UsedPercent
+	a.DiscoUsadoPercentual = arredondar(uso.UsedPercent)
 
 	return a, nil
+}
+
+// Arredonda log para 2 casas decimais.
+func arredondar(valor float64) float64 {
+	return math.Round(valor*100) / 100
 }
 
 /*
