@@ -63,7 +63,6 @@ func coletarProcessos(quantidade int, janela time.Duration) ([]Processo, error) 
 		})
 	}
 
-
 	sort.Slice(processos, func(i, j int) bool {
 		if processos[i].CPUPercentual != processos[j].CPUPercentual {
 			return processos[i].CPUPercentual > processos[j].CPUPercentual
