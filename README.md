@@ -4,6 +4,18 @@ Agente em Go que coleta métricas do sistema (CPU, memória, disco, uptime e os 
 
 > Sistemas distribuídos e observabilidade.
 
+## Como funciona
+
+- **Agente:** coleta a cada N segundos. Memória e processos são lidos direto de `/proc/meminfo` e `/proc/<pid>/stat`; CPU e disco, via `gopsutil`. Roda também como serviço `systemd`, com reinício automático.
+- **Envio resiliente:** as amostras entram em uma fila limitada; se o servidor cair, o agente tenta de novo com espera crescente (*backoff* exponencial) e descarta a amostra mais antiga se a fila encher. Reenviar é seguro, porque o servidor ignora duplicatas por `(id_agente, data_hora)`.
+- **Servidor:** recebe `POST /amostras`, valida e grava no PostgreSQL (`201` para amostra nova, `200` para duplicata). `GET /saude` verifica o banco.
+
+
+```text
+agente (Go)  ── POST /amostras ──▶  servidor (Go)  ──▶  PostgreSQL
+serviço systemd                     API REST            (docker compose)
+```
+
 ## Bibliotecas
 
 - [`gopsutil/v4`](https://github.com/shirou/gopsutil) (`cpu`, `disk`, `host`): lê as métricas do sistema operacional.
@@ -18,25 +30,54 @@ Requisitos: Linux, Go 1.21+ e Git.
 ```bash
 git clone https://github.com/Cassio3103/sysagent.git
 cd sysagent
-go mod tidy
-go run ./cmd/agente
+cp .env.example .env
+docker compose up -d --wait
+go run ./cmd/servidor      # terminal 1
+go run ./cmd/agente        # terminal 2
 ```
+Sem `AGENTE_URL_SERVIDOR`, o agente roda só no terminal, sem enviar nada.
 
 Pressione `Ctrl+C` para encerrar.
 
+Para conferir o que foi gravado:
+
+```bash
+docker compose exec banco psql -U sysagent -d sysagent -c \
+  "SELECT id_agente, count(*), max(data_hora) FROM amostras GROUP BY id_agente;"
+```
+
+### Como serviço systemd
+
+```bash
+go build -o bin/agente ./cmd/agente
+sudo install -m 0755 bin/agente /usr/local/bin/sysagent-agente
+sudo mkdir -p /etc/sysagent
+sudo cp deploy/agente.env.example /etc/sysagent/agente.env
+sudo cp deploy/sysagent-agente.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now sysagent-agente
+journalctl -u sysagent-agente -f
+```
+
+### Testes
+
+```bash
+go test ./...
+```
+
 ## Configuração
 
-Variáveis de ambiente opcionais:
+Variáveis de ambiente (ou arquivo `.env`, veja `.env.example`):
 
 | Variável | Padrão | Descrição |
 |---|---|---|
-| `AGENTE_ID` | hostname da máquina | Identificador do agente |
-| `AGENTE_INTERVALO_SEGUNDOS` | `5` | Intervalo entre coletas, em segundos |
+| `AGENTE_ID` | hostname | Identificador do agente |
+| `AGENTE_INTERVALO_SEGUNDOS` | `5` | Intervalo entre coletas |
+| `AGENTE_URL_SERVIDOR` | vazio | URL do servidor; se vazia, só imprime no terminal |
+| `SERVIDOR_ENDERECO` | `:8080` | Endereço do servidor HTTP |
+| `SERVIDOR_URL_BANCO` | `localhost:5433` | Conexão com o PostgreSQL |
 
-Podemos mudar para:
-```bash
-AGENTE_ID=meu-notebook AGENTE_INTERVALO_SEGUNDOS=2 go run ./cmd/agente
-```
+>Atenção: Na minha máquina, a porta padrão 5432 estava sendo usada por outra aplicação Postgres e, por isso, foi trocada para a porta 5433 na aplicação sysagent.
 
 ## Exemplo de saída
 
@@ -56,12 +97,12 @@ Cada amostra é representada em JSON pela struct `Amostra`, com os campos `id_ag
 ## Próximos passos
 
 - [x] Coleta dos processos que mais consomem recursos (PID, nome, CPU e memória)
-- [ ] Servidor em Go que recebe as amostras por `POST` e grava em PostgreSQL
-- [ ] Envio com *retry* e buffer local, para não perder amostras se o servidor cair
-- [ ] Execução como serviço `systemd`, com reinício automático
+- [x] Servidor em Go que recebe as amostras por `POST` e grava em PostgreSQL
+- [x] Envio com *retry* e buffer local, para não perder amostras se o servidor cair
+- [x] Execução como serviço `systemd`, com reinício automático
 - [ ] Endpoint `/metrics` no formato do Prometheus, com painéis no Grafana
-- [ ] Testes unitários e integração contínua (GitHub Actions)
-- [ ] `Dockerfile` e `docker-compose.yml`
+- [x] Testes unitários e integração contínua (GitHub Actions)
+- [x] `Dockerfile` e `docker-compose.yml`
 - [ ] Opção de envio por MQTT
 - [ ] Suporte a Windows
 
