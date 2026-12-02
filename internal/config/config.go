@@ -9,9 +9,10 @@ import (
 )
 
 type Configuracao struct {
-	IDAgente    string
-	Intervalo   time.Duration
-	URLServidor string
+	IDAgente         string
+	Intervalo        time.Duration
+	URLServidor      string
+	MetricasEndereco string
 }
 
 type ConfiguracaoServidor struct {
@@ -23,9 +24,10 @@ func Carregar() Configuracao {
 	carregarArquivoEnv()
 	nomeHost, _ := os.Hostname()
 	return Configuracao{
-		IDAgente:    textoDoAmbiente("AGENTE_ID", nomeHost),
-		Intervalo:   segundosDoAmbiente("AGENTE_INTERVALO_SEGUNDOS", 5),
-		URLServidor: textoDoAmbiente("AGENTE_URL_SERVIDOR", ""),
+		IDAgente:         textoDoAmbiente("AGENTE_ID", nomeHost),
+		Intervalo:        segundosDoAmbiente("AGENTE_INTERVALO_SEGUNDOS", 5),
+		URLServidor:      textoDoAmbiente("AGENTE_URL_SERVIDOR", ""),
+		MetricasEndereco: textoDoAmbiente("AGENTE_METRICAS_ENDERECO", ""),
 	}
 }
 

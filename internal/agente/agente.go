@@ -9,6 +9,7 @@ import (
 
 	"github.com/Cassio3103/sysagent/internal/coletor"
 	"github.com/Cassio3103/sysagent/internal/config"
+	"github.com/Cassio3103/sysagent/internal/metricas"
 )
 
 // Com intervalo de 5 s, 120 amostras cobrem 10 minutos de servidor fora do ar.
@@ -16,6 +17,9 @@ const capacidadeFila = 120
 
 func Executar(contexto context.Context, cfg config.Configuracao) {
 	log.Printf("agente %q iniciado (intervalo: %s)", cfg.IDAgente, cfg.Intervalo)
+
+	m := metricas.Novo()
+	metricasFinalizado := iniciarMetricas(contexto, cfg.MetricasEndereco, m)
 
 	var fila chan coletor.Amostra
 	envioFinalizado := make(chan struct{})
@@ -36,26 +40,30 @@ func Executar(contexto context.Context, cfg config.Configuracao) {
 	temporizador := time.NewTicker(cfg.Intervalo)
 	defer temporizador.Stop()
 
-	coletarEProcessar(cfg.IDAgente, fila)
+	coletarEProcessar(cfg.IDAgente, fila, m)
 
 	for {
 		select {
 		case <-contexto.Done():
 			log.Println("sinal recebido, encerrando agente...")
 			<-envioFinalizado
+			<-metricasFinalizado
 			return
 		case <-temporizador.C:
-			coletarEProcessar(cfg.IDAgente, fila)
+			coletarEProcessar(cfg.IDAgente, fila, m)
 		}
 	}
 }
 
-func coletarEProcessar(idAgente string, fila chan coletor.Amostra) {
-	amostra, err := coletor.Coletar(idAgente)
-	if err != nil {
-		log.Printf("erro na coleta: %v", err)
+func coletarEProcessar(idAgente string, fila chan coletor.Amostra, m *metricas.Metricas) {
+	inicio := time.Now()
+	amostra, erro := coletor.Coletar(idAgente)
+	m.RegistrarColeta(time.Since(inicio), erro)
+	if erro != nil {
+		log.Printf("erro na coleta: %v", erro)
 		return
 	}
+	m.AtualizarAmostra(amostra)
 	imprimirResumo(amostra)
 	if fila != nil {
 		enfileirar(fila, amostra)
